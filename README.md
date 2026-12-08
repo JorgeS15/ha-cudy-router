@@ -93,7 +93,7 @@ Open **Settings > Devices & Services > Cudy Router > Configure** to change:
 | Option | Default | What it does |
 | --- | --- | --- |
 | Automatically add connected devices | Off | Creates client devices and live per-client entities for every connected device. When off, pick specific clients manually. |
-| Automatically add device trackers | Off | Creates `device_tracker` entities for connected devices with a MAC address. Automatic connected-device cleanup does not remove trackers. |
+| Automatically add device trackers | Off | Creates `device_tracker` entities for connected devices with a MAC address. Automatic connected-device cleanup does not remove trackers. A tracker whose client was seen on Wi-Fi or mesh is reported as away when the router keeps listing that client as `Wired` after it leaves. |
 | Track guest Wi-Fi clients | Off | Adds a **Guest network clients** sensor and a **Guests present** binary sensor for the router's guest Wi-Fi, including guests joined through a mesh unit. It only adds the count and does not change client device or tracker creation. |
 | Show Cudy SMS in sidebar | On | Shows the SMS panel link in the sidebar. The panel stays available by URL when off. |
 | Update interval | 60 seconds | How often the router is polled, in seconds. |

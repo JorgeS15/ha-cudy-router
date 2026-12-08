@@ -7,7 +7,7 @@ from typing import Any
 from homeassistant.components.device_tracker import SourceType
 from homeassistant.components.device_tracker import ScannerEntity
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
@@ -37,6 +37,22 @@ from .device_tracking import (
     normalize_mac,
     tracker_allowed_macs,
 )
+
+
+def _connection_type(device: dict[str, Any]) -> str:
+    """Return the normalized connection type reported for a client row."""
+    return str(device.get("connection_type") or "").strip().lower()
+
+
+def _is_wired_row(device: dict[str, Any]) -> bool:
+    """Return True when the router lists the client as a wired connection."""
+    return _connection_type(device) == "wired"
+
+
+def _is_wireless_row(device: dict[str, Any]) -> bool:
+    """Return True when the router lists the client on a Wi-Fi or mesh link."""
+    connection_type = _connection_type(device)
+    return bool(connection_type) and connection_type != "wired"
 
 
 def _get_connected_devices(coordinator: CudyRouterDataUpdateCoordinator) -> list[dict[str, Any]]:
@@ -146,7 +162,6 @@ class CudyRouterDeviceTracker(
         """Initialize the tracker entity."""
         super().__init__(coordinator)
         self._config_entry = config_entry
-        self._initial_device = device
         self._normalized_mac = normalized_mac or normalize_mac(device.get("mac"))
         self._mac = format_mac(device.get("mac")) or format_mac(self._normalized_mac)
         self._hostname = device.get("hostname")
@@ -154,12 +169,39 @@ class CudyRouterDeviceTracker(
         self._attr_unique_id = self._mac or self._normalized_mac
         self._attr_device_info = build_client_device_info(config_entry, device)
 
+        # Some Cudy firmware (observed on the LT700) keeps a Wi-Fi client in the
+        # connected-device list for many minutes after it leaves, re-labelled as
+        # "Wired" with no signal. A MAC that has been seen on a wireless link
+        # cannot really be on a cable, so such a row is treated as offline.
+        self._seen_wireless = _is_wireless_row(device)
+        self._current_device: dict[str, Any] | None = None
+        self._last_device: dict[str, Any] = device
+        self._refresh_current_device()
+
     def _find_current_device(self) -> dict[str, Any] | None:
         """Return the current device payload for this tracker."""
         for device in _get_connected_devices(self.coordinator):
             if normalize_mac(device.get("mac")) == self._normalized_mac:
                 return device
         return None
+
+    def _refresh_current_device(self) -> None:
+        """Re-evaluate the live router row for this tracker."""
+        device = self._find_current_device()
+        if device is not None:
+            if _is_wireless_row(device):
+                self._seen_wireless = True
+            elif _is_wired_row(device) and self._seen_wireless:
+                device = None
+        self._current_device = device
+        if device is not None:
+            self._last_device = device
+
+    @callback
+    def _handle_coordinator_update(self) -> None:
+        """Update the tracked row before writing the new state."""
+        self._refresh_current_device()
+        super()._handle_coordinator_update()
 
     @property
     def source_type(self) -> SourceType:
@@ -174,16 +216,16 @@ class CudyRouterDeviceTracker(
     @property
     def ip_address(self) -> str | None:
         """Return the device IP address."""
-        device = self._find_current_device() or self._initial_device
+        device = self._current_device or self._last_device
         ip_address = device.get("ip")
         return str(ip_address) if ip_address else None
 
     @property
     def is_connected(self) -> bool:
         """Return whether the device is currently connected."""
-        return self._find_current_device() is not None
+        return self._current_device is not None
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
-        """Expose the current parsed device payload."""
-        return self._find_current_device() or self._initial_device
+        """Expose the current parsed device payload, or the last one seen."""
+        return self._current_device or self._last_device

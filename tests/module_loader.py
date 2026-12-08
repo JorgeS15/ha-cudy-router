@@ -256,6 +256,12 @@ def _ensure_homeassistant_stub() -> None:
             def __init__(self, coordinator) -> None:
                 self.coordinator = coordinator
 
+            def _handle_coordinator_update(self) -> None:
+                self.async_write_ha_state()
+
+            def async_write_ha_state(self) -> None:
+                """Minimal state-write stub."""
+
             @classmethod
             def __class_getitem__(cls, item):
                 return cls
